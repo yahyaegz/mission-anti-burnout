@@ -28,14 +28,13 @@ Vous obtenez une URL HTTPS permanente (ex. `https://mission-anti-burnout.onrende
 ---
 
 ### Option 2 : Lien public instantané depuis votre PC (sans compte)
-Lancez d’abord le jeu localement (`Lancer-le-jeu.bat` ou `npm start`), puis dans un second terminal ouvrez un tunnel HTTPS gratuit vers le port `3000` :
+Lancez d’abord le jeu localement (`Lancer-le-jeu.bat` ou `npm start`), puis dans un second terminal ouvrez un tunnel HTTPS gratuit Cloudflare vers le port `3000` :
 
 ```powershell
-# Avec SSH (déjà intégré dans Windows, aucun compte requis) :
-ssh -R 80:localhost:3000 nokey@localhost.run
+npx --yes cloudflared tunnel --url http://localhost:3000
 ```
 
-Copiez l’URL `https://xxxx.lhr.life` affichée, puis sur l’écran Animateur cliquez sur **🔗 URL QR** → collez l’URL → **Appliquer**. Le QR code se met à jour instantanément !
+Copiez l’URL `https://xxxx.trycloudflare.com` affichée, puis sur l’écran Animateur cliquez sur **URL QR** → collez l’URL → **Appliquer**. Le QR code se met à jour instantanément !
 
 ---
 
