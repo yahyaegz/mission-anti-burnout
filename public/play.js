@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const socket = io();
   const I = window.GameIcons;
+  let roomSocket = null;
   const rootEl = document.getElementById('play-root');
 
   const params = new URLSearchParams(window.location.search);
@@ -181,15 +181,38 @@
       btn.textContent = 'Connexion…';
 
       const reuseToken = code === localStorage.getItem('mab_room_code') ? playerToken : null;
-      socket.emit(
+      connectAndJoin({ code, name, avatarId: selectedAvatarId, reuseToken, silent: false });
+    });
+  }
+
+  function connectAndJoin({ code, name, avatarId, reuseToken, silent }) {
+    if (roomSocket) roomSocket.close();
+    let joined = false;
+
+    roomSocket = new window.RoomSocket({ room: code, role: 'player' });
+
+    roomSocket.on('_open', () => {
+      const tokenToSend = joined ? playerToken : reuseToken;
+      roomSocket.send(
         'player:join',
-        { code, name, avatarId: selectedAvatarId, playerToken: reuseToken },
+        { code, name: savedName || name, avatarId, playerToken: tokenToSend },
         (res) => {
           if (!res || !res.ok) {
-            joinError = (res && res.error) || 'Impossible de rejoindre la salle.';
-            renderJoinForm();
+            if (!joined) {
+              if (roomSocket) roomSocket.close();
+              roomSocket = null;
+              if (silent) {
+                playerToken = null;
+                localStorage.removeItem('mab_player_token');
+                renderJoinForm();
+              } else {
+                joinError = (res && res.error) || 'Impossible de rejoindre la salle.';
+                renderJoinForm();
+              }
+            }
             return;
           }
+          joined = true;
           roomCode = code;
           playerToken = res.playerToken;
           savedName = res.state.player.name;
@@ -199,6 +222,31 @@
           handlePlayerState(res.state);
         }
       );
+    });
+
+    roomSocket.on('_connect_error', () => {
+      if (roomSocket) roomSocket.close();
+      roomSocket = null;
+      if (silent) {
+        playerToken = null;
+        localStorage.removeItem('mab_player_token');
+        renderJoinForm();
+      } else {
+        joinError = 'Code de salle introuvable. Vérifie les 4 caractères affichés à l’écran.';
+        renderJoinForm();
+      }
+    });
+
+    roomSocket.on('player:state', handlePlayerState);
+
+    roomSocket.on('player:kicked', ({ reason } = {}) => {
+      if (roomSocket) roomSocket.close();
+      roomSocket = null;
+      playerToken = null;
+      localStorage.removeItem('mab_player_token');
+      joinError = reason || 'Tu as été retiré de la salle.';
+      currentState = null;
+      renderJoinForm();
     });
   }
 
@@ -260,7 +308,7 @@
     rootEl.querySelectorAll('[data-react]').forEach((btn) => {
       btn.onclick = () => {
         window.SoundFX.playTap();
-        socket.emit('player:react', { code: roomCode, playerToken, reactionId: btn.dataset.react });
+        if (roomSocket) roomSocket.send('player:react', { playerToken, reactionId: btn.dataset.react });
       };
     });
   }
@@ -342,11 +390,13 @@
           window.SoundFX.playTap();
           rootEl.querySelectorAll('[data-choice]').forEach((b) => (b.disabled = true));
           btn.classList.add('selected');
-          socket.emit('player:answer', { code: roomCode, playerToken, choiceIndex: idx }, (res) => {
-            if (res && res.state) {
-              handlePlayerState(res.state);
-            }
-          });
+          if (roomSocket) {
+            roomSocket.send('player:answer', { playerToken, choiceIndex: idx }, (res) => {
+              if (res && res.state) {
+                handlePlayerState(res.state);
+              }
+            });
+          }
         };
       });
     }
@@ -586,42 +636,24 @@
     else if (state.phase === 'podium') renderPlayerPodium(state);
   }
 
-  socket.on('player:state', handlePlayerState);
-
-  socket.on('player:kicked', ({ reason } = {}) => {
-    playerToken = null;
-    localStorage.removeItem('mab_player_token');
-    joinError = reason || 'Tu as été retiré de la salle.';
-    currentState = null;
-    renderJoinForm();
-  });
-
-  socket.on('connect', () => {
-    fetch('/api/meta')
-      .then((r) => r.json())
-      .then((meta) => {
-        if (meta.avatars) avatars = meta.avatars;
-        if (meta.reactions) reactions = meta.reactions;
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (roomCode && playerToken) {
-          socket.emit(
-            'player:join',
-            { code: roomCode, name: savedName || 'Joueur', avatarId: selectedAvatarId, playerToken },
-            (res) => {
-              if (res && res.ok) {
-                handlePlayerState(res.state);
-              } else {
-                playerToken = null;
-                localStorage.removeItem('mab_player_token');
-                renderJoinForm();
-              }
-            }
-          );
-        } else {
-          renderJoinForm();
-        }
-      });
-  });
+  fetch('/api/meta')
+    .then((r) => r.json())
+    .then((meta) => {
+      if (meta.avatars) avatars = meta.avatars;
+      if (meta.reactions) reactions = meta.reactions;
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (roomCode && playerToken) {
+        connectAndJoin({
+          code: roomCode,
+          name: savedName || 'Joueur',
+          avatarId: selectedAvatarId,
+          reuseToken: playerToken,
+          silent: true
+        });
+      } else {
+        renderJoinForm();
+      }
+    });
 })();

@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  const socket = io();
   const I = window.GameIcons;
+  let roomSocket = null;
   const mainEl = document.getElementById('host-main');
   const topCodeEl = document.getElementById('top-code');
   const topPlayersEl = document.getElementById('top-players');
@@ -287,19 +287,19 @@
 
     mainEl.querySelectorAll('[data-mode]').forEach((btn) => {
       btn.onclick = () => {
-        socket.emit('host:settings', { code: roomCode, hostToken, settings: { mode: btn.dataset.mode } });
+        if (roomSocket) roomSocket.send('host:settings', { settings: { mode: btn.dataset.mode } });
       };
     });
 
     mainEl.querySelectorAll('[data-time]').forEach((btn) => {
       btn.onclick = () => {
-        socket.emit('host:settings', { code: roomCode, hostToken, settings: { timeLimit: Number(btn.dataset.time) } });
+        if (roomSocket) roomSocket.send('host:settings', { settings: { timeLimit: Number(btn.dataset.time) } });
       };
     });
 
     mainEl.querySelectorAll('[data-kick]').forEach((btn) => {
       btn.onclick = () => {
-        socket.emit('host:kick', { code: roomCode, hostToken, playerId: btn.dataset.kick });
+        if (roomSocket) roomSocket.send('host:kick', { playerId: btn.dataset.kick });
       };
     });
 
@@ -307,14 +307,14 @@
     if (addBotsBtn) {
       addBotsBtn.onclick = () => {
         window.SoundFX.playJoin();
-        socket.emit('host:addBots', { code: roomCode, hostToken });
+        if (roomSocket) roomSocket.send('host:addBots', {});
       };
     }
 
     const clearBotsBtn = document.getElementById('btn-clear-bots');
     if (clearBotsBtn) {
       clearBotsBtn.onclick = () => {
-        socket.emit('host:clearBots', { code: roomCode, hostToken });
+        if (roomSocket) roomSocket.send('host:clearBots', {});
       };
     }
 
@@ -322,7 +322,7 @@
     if (startBtn) {
       startBtn.onclick = () => {
         window.SoundFX.playStart();
-        socket.emit('host:start', { code: roomCode, hostToken });
+        if (roomSocket) roomSocket.send('host:start', {});
       };
     }
   }
@@ -387,7 +387,7 @@
     `;
 
     document.getElementById('btn-reveal-now').onclick = () => {
-      socket.emit('host:reveal', { code: roomCode, hostToken });
+      if (roomSocket) roomSocket.send('host:reveal', {});
     };
 
     startTimerLoop(state);
@@ -542,7 +542,7 @@
     `;
 
     document.getElementById('btn-next-step').onclick = () => {
-      socket.emit('host:next', { code: roomCode, hostToken });
+      if (roomSocket) roomSocket.send('host:next', {});
     };
   }
 
@@ -619,7 +619,7 @@
 
     document.getElementById('btn-next-round').onclick = () => {
       window.SoundFX.playStart();
-      socket.emit('host:next', { code: roomCode, hostToken });
+      if (roomSocket) roomSocket.send('host:next', {});
     };
   }
 
@@ -729,7 +729,7 @@
     `;
 
     document.getElementById('btn-play-again').onclick = () => {
-      socket.emit('host:reset', { code: roomCode, hostToken });
+      if (roomSocket) roomSocket.send('host:reset', {});
     };
 
     launchConfetti();
@@ -880,7 +880,7 @@
 
   document.getElementById('btn-reset-room').onclick = () => {
     if (!currentState || currentState.phase === 'lobby') return;
-    socket.emit('host:reset', { code: roomCode, hostToken });
+    if (roomSocket) roomSocket.send('host:reset', {});
   };
 
   document.addEventListener('keydown', (e) => {
@@ -912,63 +912,74 @@
       e.preventDefault();
       if (currentState.phase === 'lobby' && currentState.playerCount > 0) {
         window.SoundFX.playStart();
-        socket.emit('host:start', { code: roomCode, hostToken });
+        if (roomSocket) roomSocket.send('host:start', {});
       } else if (currentState.phase === 'question') {
-        socket.emit('host:reveal', { code: roomCode, hostToken });
+        if (roomSocket) roomSocket.send('host:reveal', {});
       } else if (currentState.phase === 'reveal' || currentState.phase === 'leaderboard') {
-        socket.emit('host:next', { code: roomCode, hostToken });
+        if (roomSocket) roomSocket.send('host:next', {});
       }
     }
   });
 
-  // Socket events
-  socket.on('host:state', handleState);
+  function connectHostSocket(code, token, allowFallbackCreate) {
+    if (roomSocket) roomSocket.close();
+    roomSocket = new window.RoomSocket({ room: code, role: 'host', token });
 
-  socket.on('host:playerJoined', ({ name, avatar }) => {
-    window.SoundFX.playJoin();
-    spawnSticker(avatar ? avatar.id : 'fullstack', 'A REJOINT', name, avatar ? avatar.tone : 'cobalt');
-  });
+    roomSocket.on('host:state', handleState);
 
-  socket.on('host:reaction', ({ reaction, name }) => {
-    if (!reaction) return;
-    spawnSticker(reaction.id, reaction.label.toUpperCase(), name, reaction.tone);
-  });
+    roomSocket.on('host:playerJoined', ({ name, avatar } = {}) => {
+      window.SoundFX.playJoin();
+      spawnSticker(avatar ? avatar.id : 'fullstack', 'A REJOINT', name, avatar ? avatar.tone : 'cobalt');
+    });
 
-  function initHostSession() {
-    if (roomCode && hostToken) {
-      socket.emit('host:resume', { code: roomCode, hostToken }, (res) => {
-        if (res && res.ok) {
-          handleState(res.state);
-        } else {
-          createNewRoom();
-        }
-      });
-    } else {
-      createNewRoom();
-    }
+    roomSocket.on('host:reaction', ({ reaction, name } = {}) => {
+      if (!reaction) return;
+      spawnSticker(reaction.id, reaction.label.toUpperCase(), name, reaction.tone);
+    });
+
+    roomSocket.on('_connect_error', () => {
+      if (allowFallbackCreate) {
+        createNewRoom();
+      }
+    });
   }
 
-  function createNewRoom() {
-    socket.emit('host:create', { mode: 'sprint5', timeLimit: 25 }, (res) => {
+  async function createNewRoom() {
+    try {
+      const resp = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'sprint5', timeLimit: 25 })
+      });
+      const res = await resp.json();
       if (res && res.ok) {
         roomCode = res.code;
         hostToken = res.hostToken;
         sessionStorage.setItem('mab_host_code', roomCode);
         sessionStorage.setItem('mab_host_token', hostToken);
         handleState(res.state);
+        connectHostSocket(roomCode, hostToken, false);
       }
-    });
+    } catch (err) {
+      console.error('Failed to create room:', err);
+    }
   }
 
-  socket.on('connect', () => {
-    fetch('/api/meta')
-      .then((r) => r.json())
-      .then((meta) => {
-        serverMeta = meta;
-        initHostSession();
-      })
-      .catch(() => {
-        initHostSession();
-      });
-  });
+  function initHostSession() {
+    if (roomCode && hostToken) {
+      connectHostSocket(roomCode, hostToken, true);
+    } else {
+      createNewRoom();
+    }
+  }
+
+  fetch('/api/meta')
+    .then((r) => r.json())
+    .then((meta) => {
+      serverMeta = meta;
+      initHostSession();
+    })
+    .catch(() => {
+      initHostSession();
+    });
 })();
