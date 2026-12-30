@@ -28,13 +28,13 @@ Vous obtenez une URL HTTPS permanente (ex. `https://mission-anti-burnout.onrende
 ---
 
 ### Option 2 : Lien public instantané depuis votre PC (sans compte)
-Lancez d’abord le jeu localement (`Lancer-le-jeu.bat` ou `npm start`), puis dans un second terminal ouvrez un tunnel HTTPS gratuit Cloudflare vers le port `3000` :
+Lancez d’abord le jeu localement (`Lancer-le-jeu.bat` ou `npm start`), puis dans un second terminal ouvrez un tunnel HTTPS gratuit vers le port `3000` (valable 60 minutes, sans compte) :
 
 ```powershell
-npx --yes cloudflared tunnel --url http://localhost:3000
+ssh -p 443 -R0:127.0.0.1:3000 a.pinggy.io
 ```
 
-Copiez l’URL `https://xxxx.trycloudflare.com` affichée, puis sur l’écran Animateur cliquez sur **URL QR** → collez l’URL → **Appliquer**. Le QR code se met à jour instantanément !
+Copiez l’URL `https://....free.pinggy.net` affichée, puis sur l’écran Animateur cliquez sur **URL QR** → collez l’URL → **Appliquer**. Le QR code se met à jour instantanément !
 
 ---
 
