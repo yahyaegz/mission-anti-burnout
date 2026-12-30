@@ -939,8 +939,9 @@ button:disabled {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 112px;
-  padding: 0.65rem 0.9rem;
+  gap: 0.2rem;
+  min-width: 124px;
+  padding: 0.65rem 1rem;
   border: 2px solid var(--ink);
   border-radius: 12px;
   background: var(--paper);
@@ -955,12 +956,10 @@ button:disabled {
   line-height: 1;
 }
 
-.chrono-dial.warn { background: var(--ochre-bg); border-color: var(--ochre); color: var(--ochre); }
-.chrono-dial.urgent {
-  background: var(--vermilion-bg);
-  border-color: var(--vermilion);
-  color: var(--vermilion);
-  animation: shakeTiny 0.4s infinite alternate;
+.chrono-dial.all-voted {
+  background: var(--emerald-bg);
+  border-color: var(--emerald);
+  color: var(--emerald);
 }
 
 .timer-rail {

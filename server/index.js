@@ -195,16 +195,6 @@ server.on('upgrade', (request, socket, head) => {
           broadcastRoomState(room);
           return reply({ ok: true });
         }
-        if (type === 'host:addBots') {
-          const added = engine.addDemoBots(room);
-          broadcastRoomState(room);
-          return reply({ ok: true, added });
-        }
-        if (type === 'host:clearBots') {
-          const removed = engine.clearDemoBots(room);
-          broadcastRoomState(room);
-          return reply({ ok: true, removed });
-        }
         if (type === 'host:kick') {
           const kicked = engine.kickPlayer(room, payload.playerId);
           if (kicked) {
@@ -308,7 +298,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('  Mission Anti-Burn-out — Sprint Survival (Local Server)');
   console.log('==============================================================');
   console.log(`  Écran principal (Host) : http://localhost:${PORT}/host`);
-  console.log(`  Écran joueur (Test)    : http://localhost:${PORT}/play`);
+  console.log(`  Écran joueur (Mobile)  : http://localhost:${PORT}/play`);
   if (lans.length > 0) {
     console.log(`  Réseau local (Wi-Fi)   : http://${lans[0].address}:${PORT}`);
   }

@@ -37,8 +37,6 @@
       : localStorage.getItem('mab_player_token') || null;
 
   let currentState = null;
-  let serverClockOffset = 0;
-  let timerRAF = null;
   let joinError = '';
 
   function escapeHtml(str) {
@@ -65,15 +63,7 @@
     return { text: `${sign}${val}`, cls: isGood ? 'good' : 'bad' };
   }
 
-  function stopTimer() {
-    if (timerRAF) {
-      cancelAnimationFrame(timerRAF);
-      timerRAF = null;
-    }
-  }
-
   function renderJoinForm() {
-    stopTimer();
     rootEl.innerHTML = `
       <header style="padding:0.4rem 0 0.2rem;border-bottom:2px solid var(--ink);display:flex;align-items:baseline;justify-content:space-between">
         <div>
@@ -314,7 +304,6 @@
   }
 
   function renderPlayerLobby(state) {
-    stopTimer();
     const p = state.player;
     rootEl.innerHTML = `
       ${hudHtml(state)}
@@ -345,14 +334,11 @@
         <div class="sheet incident-slip" style="margin-bottom:0">
           <div class="incident-bar" style="padding:0.5rem 0.9rem;font-size:0.74rem">
             <span><span class="incident-ticket-id">${escapeHtml(sc.ticket || 'SPR')}</span> ${escapeHtml(sc.day)}/${state.totalRounds}</span>
-            <span id="play-timer-text" class="mono">${state.questionEndsAt ? state.timeLimit + 's' : '∞'}</span>
+            <span class="mono" style="opacity:0.8">${escapeHtml(sc.timeTag)}</span>
           </div>
           <div style="padding:0.9rem 1rem">
             <div class="kicker" style="color:var(--vermilion);margin-bottom:0.35rem">${escapeHtml(sc.notif)}</div>
             <p style="font-size:1rem;line-height:1.4;font-weight:600">${sc.situation}</p>
-          </div>
-          <div class="timer-rail">
-            <div class="timer-rail-fill" id="play-timer-bar" style="width:100%"></div>
           </div>
         </div>
 
@@ -400,38 +386,9 @@
         };
       });
     }
-
-    startPlayerTimer(state);
-  }
-
-  function startPlayerTimer(state) {
-    stopTimer();
-    if (!state.questionEndsAt || !state.timeLimit) return;
-    const totalMs = state.timeLimit * 1000;
-    const textEl = document.getElementById('play-timer-text');
-    const barEl = document.getElementById('play-timer-bar');
-
-    function frame() {
-      if (!currentState || currentState.phase !== 'question' || !currentState.questionEndsAt) return;
-      const nowServer = Date.now() + serverClockOffset;
-      const remMs = Math.max(0, currentState.questionEndsAt - nowServer);
-      const remSec = Math.ceil(remMs / 1000);
-      const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
-
-      if (textEl) textEl.textContent = `${remSec}s`;
-      if (barEl) {
-        barEl.style.width = `${pct}%`;
-        barEl.classList.toggle('warn', remSec <= 10 && remSec > 5);
-        barEl.classList.toggle('urgent', remSec <= 5);
-      }
-      if (remMs > 0) timerRAF = requestAnimationFrame(frame);
-    }
-
-    timerRAF = requestAnimationFrame(frame);
   }
 
   function renderPlayerReveal(state) {
-    stopTimer();
     const sc = state.scenario;
     const ans = state.roundAnswer || { type: 'timeout', points: 0, effects: { sante: -5, stress: 10, livraison: 0 } };
     const p = state.player;
@@ -440,7 +397,7 @@
       bonne: { stamp: 'APPROUVÉ', title: 'Excellente décision', cls: 'bonne', seal: 'vert' },
       partielle: { stamp: 'COMPROMIS', title: 'Décision partielle', cls: 'partielle', seal: 'ambre' },
       mauvaise: { stamp: 'PIÈGE BURN-OUT', title: 'Risque d’épuisement', cls: 'mauvaise', seal: 'rouge' },
-      timeout: { stamp: 'HORS DÉLAI', title: 'Temps écoulé', cls: 'timeout', seal: 'rouge' }
+      timeout: { stamp: 'NON VOTÉ', title: 'Aucune réponse envoyée', cls: 'timeout', seal: 'rouge' }
     };
     const v = verdicts[ans.type] || verdicts.timeout;
 
@@ -454,7 +411,6 @@
     const bd = ans.breakdown || {};
     const bonusChips = [];
     if (bd.base) bonusChips.push(`BASE +${bd.base}`);
-    if (bd.speed) bonusChips.push(`RAPIDITÉ +${bd.speed}`);
     if (bd.streak) bonusChips.push(`SÉRIE +${bd.streak}`);
     if (bd.health) bonusChips.push(`ÉQUILIBRE +${bd.health}`);
 
@@ -525,7 +481,6 @@
   }
 
   function renderPlayerLeaderboard(state) {
-    stopTimer();
     const p = state.player;
     let deltaTag = '';
     if (p.prevRank !== null && p.prevRank !== undefined) {
@@ -574,7 +529,6 @@
   }
 
   function renderPlayerPodium(state) {
-    stopTimer();
     const p = state.player;
     const prof = state.finalProfile || {
       stamp: 'FIN DU SPRINT',
@@ -626,7 +580,6 @@
 
   function handlePlayerState(state) {
     if (!state) return;
-    serverClockOffset = state.serverNow - Date.now();
     currentState = state;
 
     if (state.phase === 'lobby') renderPlayerLobby(state);

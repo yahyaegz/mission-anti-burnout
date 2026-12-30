@@ -26,9 +26,6 @@
   let currentState = null;
   let lastRenderedPhase = null;
   let lastRenderedRound = null;
-  let serverClockOffset = 0;
-  let timerRAF = null;
-  let lastTickSecond = null;
   let confettiRunning = false;
 
   function escapeHtml(str) {
@@ -204,10 +201,10 @@
       ? state.players
           .map(
             (p) => `
-            <span class="player-tag ${p.isBot ? 'bot' : ''} ${!p.connected && !p.isBot ? 'offline' : ''}">
+            <span class="player-tag ${!p.connected ? 'offline' : ''}">
               ${I.roleBadge(p.avatar, 'sm')}
               <span>${escapeHtml(p.name)}</span>
-              <span class="r-code">${escapeHtml(p.isBot ? 'BOT' : p.avatar.code)}</span>
+              <span class="r-code">${escapeHtml(p.avatar.code)}</span>
               <button type="button" class="kick-x" data-kick="${escapeHtml(p.id)}" title="Retirer ${escapeHtml(p.name)}">✕</button>
             </span>`
           )
@@ -265,20 +262,6 @@
                 </button>
               </div>
             </div>
-
-            <div class="setting-col">
-              <span class="kicker">Chrono par décision</span>
-              <div class="seg-switch">
-                ${[15, 25, 35, 0]
-                  .map(
-                    (t) =>
-                      `<button type="button" class="seg-opt ${state.timeLimit === t ? 'active' : ''}" data-time="${t}">${
-                        t === 0 ? 'Illimité' : t + ' s'
-                      }</button>`
-                  )
-                  .join('')}
-              </div>
-            </div>
           </div>
 
           <div style="display:flex;flex-direction:column;gap:0.45rem;flex:1;min-height:0">
@@ -290,16 +273,7 @@
           </div>
 
           <div class="lobby-footer">
-            <div style="display:flex;gap:0.55rem;flex-wrap:wrap">
-              ${
-                state.hasBots
-                  ? `<button type="button" class="btn danger-outline sm" id="btn-clear-bots">${I.icon('bot')} Retirer les bots</button>`
-                  : `<button type="button" class="btn paper sm" id="btn-add-bots">${I.icon('bot')} Ajouter 6 bots de démo</button>`
-              }
-              <a href="/play?code=${encodeURIComponent(state.code)}" target="_blank" rel="noopener" class="btn paper sm">
-                ${I.icon('phone')} Ouvrir un joueur test ↗
-              </a>
-            </div>
+            <span class="kicker">Sans chrono · Lecture & réflexion libre à chaque journée</span>
             <button type="button" class="btn lg" id="btn-start-game" ${state.playerCount === 0 ? 'disabled' : ''}>
               Lancer le Sprint (${state.playerCount}) →
             </button>
@@ -316,32 +290,11 @@
       };
     });
 
-    mainEl.querySelectorAll('[data-time]').forEach((btn) => {
-      btn.onclick = () => {
-        if (roomSocket) roomSocket.send('host:settings', { settings: { timeLimit: Number(btn.dataset.time) } });
-      };
-    });
-
     mainEl.querySelectorAll('[data-kick]').forEach((btn) => {
       btn.onclick = () => {
         if (roomSocket) roomSocket.send('host:kick', { playerId: btn.dataset.kick });
       };
     });
-
-    const addBotsBtn = document.getElementById('btn-add-bots');
-    if (addBotsBtn) {
-      addBotsBtn.onclick = () => {
-        window.SoundFX.playJoin();
-        if (roomSocket) roomSocket.send('host:addBots', {});
-      };
-    }
-
-    const clearBotsBtn = document.getElementById('btn-clear-bots');
-    if (clearBotsBtn) {
-      clearBotsBtn.onclick = () => {
-        if (roomSocket) roomSocket.send('host:clearBots', {});
-      };
-    }
 
     const startBtn = document.getElementById('btn-start-game');
     if (startBtn) {
@@ -354,7 +307,7 @@
 
   function renderQuestion(state) {
     const sc = state.scenario;
-    const isUnlimited = !state.questionEndsAt;
+    const allVoted = state.activePlayerCount > 0 && state.answeredCount >= state.activePlayerCount;
 
     mainEl.innerHTML = `
       <section class="sheet incident-slip">
@@ -366,9 +319,6 @@
           </div>
           <div style="display:flex;align-items:center;gap:0.75rem">
             <span style="color:#fbbf24">${escapeHtml(sc.notif)}</span>
-            <span id="answer-counter" style="background:rgba(255,255,255,0.14);padding:0.18rem 0.6rem;border-radius:5px">
-              ${state.answeredCount} / ${state.activePlayerCount} RÉPONSES
-            </span>
           </div>
         </div>
 
@@ -377,14 +327,10 @@
             <span class="tag cobalt" style="margin-bottom:0.55rem">${escapeHtml(sc.theme)}</span>
             <p class="incident-text">${sc.situation}</p>
           </div>
-          <div class="chrono-dial" id="timer-pill">
-            <span class="kicker" style="font-size:0.65rem">CHRONO</span>
-            <span class="chrono-num" id="timer-num">${isUnlimited ? '∞' : state.timeLimit + 's'}</span>
+          <div class="chrono-dial ${allVoted ? 'all-voted' : ''}" id="answer-dial">
+            <span class="kicker" style="font-size:0.65rem">RÉPONSES</span>
+            <span class="chrono-num" id="answer-counter">${state.answeredCount}/${state.activePlayerCount}</span>
           </div>
-        </div>
-
-        <div class="timer-rail">
-          <div class="timer-rail-fill" id="timer-bar-fill" style="width:100%"></div>
         </div>
       </section>
 
@@ -405,7 +351,7 @@
 
       <section class="sheet voters-bar">
         <div class="voters-chips" id="voter-dots">${voterDotsHtml(state)}</div>
-        <button type="button" class="btn ink" id="btn-reveal-now">
+        <button type="button" class="btn ${allVoted ? 'emerald' : 'ink'}" id="btn-reveal-now">
           Révéler les conséquences →
         </button>
       </section>
@@ -414,8 +360,6 @@
     document.getElementById('btn-reveal-now').onclick = () => {
       if (roomSocket) roomSocket.send('host:reveal', {});
     };
-
-    startTimerLoop(state);
   }
 
   function voterDotsHtml(state) {
@@ -436,9 +380,17 @@
   }
 
   function updateQuestionProgress(state) {
+    const allVoted = state.activePlayerCount > 0 && state.answeredCount >= state.activePlayerCount;
     const counter = document.getElementById('answer-counter');
     if (counter) {
-      counter.textContent = `${state.answeredCount} / ${state.activePlayerCount} RÉPONSES`;
+      counter.textContent = `${state.answeredCount}/${state.activePlayerCount}`;
+    }
+    const dial = document.getElementById('answer-dial');
+    if (dial) dial.classList.toggle('all-voted', allVoted);
+    const btn = document.getElementById('btn-reveal-now');
+    if (btn) {
+      btn.classList.toggle('emerald', allVoted);
+      btn.classList.toggle('ink', !allVoted);
     }
     const dots = document.getElementById('voter-dots');
     if (dots) {
@@ -446,56 +398,7 @@
     }
   }
 
-  function stopTimerLoop() {
-    if (timerRAF) {
-      cancelAnimationFrame(timerRAF);
-      timerRAF = null;
-    }
-    lastTickSecond = null;
-  }
-
-  function startTimerLoop(state) {
-    stopTimerLoop();
-    if (!state.questionEndsAt || !state.timeLimit) return;
-
-    const totalMs = state.timeLimit * 1000;
-    const dial = document.getElementById('timer-pill');
-    const num = document.getElementById('timer-num');
-    const bar = document.getElementById('timer-bar-fill');
-
-    function frame() {
-      if (!currentState || currentState.phase !== 'question' || !currentState.questionEndsAt) return;
-      const nowServer = Date.now() + serverClockOffset;
-      const remMs = Math.max(0, currentState.questionEndsAt - nowServer);
-      const remSec = Math.ceil(remMs / 1000);
-      const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
-
-      if (num) num.textContent = `${remSec}s`;
-      if (dial) {
-        dial.classList.toggle('warn', remSec <= 10 && remSec > 5);
-        dial.classList.toggle('urgent', remSec <= 5);
-      }
-      if (bar) {
-        bar.style.width = `${pct}%`;
-        bar.classList.toggle('warn', remSec <= 10 && remSec > 5);
-        bar.classList.toggle('urgent', remSec <= 5);
-      }
-
-      if (remSec <= 5 && remSec > 0 && remSec !== lastTickSecond) {
-        lastTickSecond = remSec;
-        window.SoundFX.playTick(remSec <= 3);
-      }
-
-      if (remMs > 0) {
-        timerRAF = requestAnimationFrame(frame);
-      }
-    }
-
-    timerRAF = requestAnimationFrame(frame);
-  }
-
   function renderReveal(state) {
-    stopTimerLoop();
     const sc = state.scenario;
     const dist = state.distribution || { counts: [0, 0, 0], percents: [0, 0, 0], timeouts: 0 };
     const isLast = state.roundIndex >= state.totalRounds - 1;
@@ -552,7 +455,7 @@
             <span class="kicker">Télémétrie collective de la promo</span>
             ${
               dist.timeouts > 0
-                ? `<span class="kicker" style="color:var(--vermilion)">${dist.timeouts} hors délai</span>`
+                ? `<span class="kicker" style="color:var(--ink-muted)">${dist.timeouts} sans réponse</span>`
                 : ''
             }
           </div>
@@ -572,7 +475,6 @@
   }
 
   function renderLeaderboard(state) {
-    stopTimerLoop();
     const topPlayers = state.players.slice(0, 8);
 
     const rowsHtml = topPlayers
@@ -649,7 +551,6 @@
   }
 
   function renderPodium(state) {
-    stopTimerLoop();
     const p1 = state.players[0];
     const p2 = state.players[1];
     const p3 = state.players[2];
@@ -812,7 +713,6 @@
 
   function handleState(state) {
     if (!state) return;
-    serverClockOffset = state.serverNow - Date.now();
     const phaseChanged = state.phase !== lastRenderedPhase || state.roundIndex !== lastRenderedRound;
     currentState = state;
     updateTopbar(state);
@@ -974,7 +874,7 @@
       const resp = await fetch('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'sprint5', timeLimit: 25 })
+        body: JSON.stringify({ mode: 'sprint5', timeLimit: 0 })
       });
       const res = await resp.json();
       if (res && res.ok) {

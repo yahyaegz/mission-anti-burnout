@@ -36,8 +36,10 @@ cf deploy
 
 ---
 
-## Répéter seul avant la présentation
-Dans le lobby de l’écran Animateur (`/host`), cliquez sur **🤖 Ajouter 6 bots de démo** (et éventuellement **📱 Ouvrir un joueur test ↗** dans un second onglet) pour tester l’ensemble du sprint, des jauges collectives et du podium !
+## Déroulement pendant la présentation
+1. Ouvrez `/host` en plein écran (`F`) sur le vidéoprojecteur.
+2. Les participants scannent le QR code (ou saisissent le code à 4 caractères sur `/play`).
+3. **Sans chrono** : prenez le temps de lire chaque scénario et les 3 options à voix haute ; le compteur `X/Y` passe au vert dès que tout le monde a voté, puis cliquez sur **Révéler les conséquences →** (ou appuyez sur `Espace` / `Entrée`).
 
 ## Raccourcis clavier (Écran Animateur)
 - `Espace` ou `Entrée` : passer à l’étape suivante (Lancer → Révéler → Classement → Jour suivant)

@@ -3,7 +3,6 @@
 const crypto = require('crypto');
 const {
   AVATARS,
-  DEMO_BOT_PROFILES,
   PROTECTIVE_DECISIONS,
   CLOSING_QUOTE,
   getScenariosForMode,
@@ -65,9 +64,7 @@ class GameEngine {
     const code = generateCode(this.rooms);
     const hostToken = generateToken();
     const mode = options.mode === 'classic4' ? 'classic4' : 'sprint5';
-    const timeLimit = [0, 15, 25, 35].includes(Number(options.timeLimit))
-      ? Number(options.timeLimit)
-      : 25;
+    const timeLimit = 0;
 
     const room = {
       code,
@@ -81,11 +78,6 @@ class GameEngine {
       questionStartedAt: null,
       questionEndsAt: null,
       players: new Map(), // playerId -> player
-      timers: {
-        questionTimeout: null,
-        earlyRevealTimeout: null,
-        botTimeouts: []
-      },
       createdAt: Date.now(),
       lastActivityAt: Date.now()
     };
@@ -106,19 +98,8 @@ class GameEngine {
     return room;
   }
 
-  clearRoomTimers(room) {
-    if (room.timers.questionTimeout) {
-      clearTimeout(room.timers.questionTimeout);
-      room.timers.questionTimeout = null;
-    }
-    if (room.timers.earlyRevealTimeout) {
-      clearTimeout(room.timers.earlyRevealTimeout);
-      room.timers.earlyRevealTimeout = null;
-    }
-    for (const t of room.timers.botTimeouts) {
-      clearTimeout(t);
-    }
-    room.timers.botTimeouts = [];
+  clearRoomTimers() {
+    // No countdown or bot timers in final reading-paced mode
   }
 
   updateSettings(room, settings = {}) {
@@ -127,9 +108,7 @@ class GameEngine {
       room.mode = settings.mode;
       room.scenarios = getScenariosForMode(room.mode);
     }
-    if ([0, 15, 25, 35].includes(Number(settings.timeLimit))) {
-      room.timeLimit = Number(settings.timeLimit);
-    }
+    room.timeLimit = 0;
     room.lastActivityAt = Date.now();
     return true;
   }
@@ -173,7 +152,6 @@ class GameEngine {
       socketId,
       name: finalName,
       avatar,
-      isBot: false,
       connected: true,
       sante: INITIAL_STATS.sante,
       stress: INITIAL_STATS.stress,
@@ -186,7 +164,6 @@ class GameEngine {
       goodCount: 0,
       partialCount: 0,
       badCount: 0,
-      totalGoodAnswerMs: 0,
       answers: {}, // roundIndex -> { choiceIndex, answeredAt, elapsedMs, points, type, effects, before, after }
       joinedAt: Date.now()
     };
@@ -221,63 +198,9 @@ class GameEngine {
     return player;
   }
 
-  addDemoBots(room) {
-    if (room.phase !== 'lobby') return 0;
-    let added = 0;
-    const existingNames = new Set(
-      Array.from(room.players.values()).map((p) => p.name.toLowerCase())
-    );
-    for (const profile of DEMO_BOT_PROFILES) {
-      if (existingNames.has(profile.name.toLowerCase())) continue;
-      if (room.players.size >= MAX_PLAYERS_PER_ROOM) break;
-      const avatar = AVATARS.find((a) => a.id === profile.avatarId) || AVATARS[0];
-      const id = `bot_${generateToken()}`;
-      room.players.set(id, {
-        id,
-        socketId: null,
-        name: profile.name,
-        avatar,
-        isBot: true,
-        botStyle: profile.style,
-        connected: true,
-        sante: INITIAL_STATS.sante,
-        stress: INITIAL_STATS.stress,
-        livraison: INITIAL_STATS.livraison,
-        score: 0,
-        prevRank: null,
-        rank: room.players.size + 1,
-        streak: 0,
-        bestStreak: 0,
-        goodCount: 0,
-        partialCount: 0,
-        badCount: 0,
-        totalGoodAnswerMs: 0,
-        answers: {},
-        joinedAt: Date.now()
-      });
-      added++;
-    }
-    this.recomputeRanks(room, false);
-    room.lastActivityAt = Date.now();
-    return added;
-  }
-
-  clearDemoBots(room) {
-    let removed = 0;
-    for (const [id, player] of room.players.entries()) {
-      if (player.isBot) {
-        room.players.delete(id);
-        removed++;
-      }
-    }
-    this.recomputeRanks(room, false);
-    room.lastActivityAt = Date.now();
-    return removed;
-  }
-
   startGame(room) {
     if (room.players.size === 0) {
-      return { error: 'Ajoute au moins un joueur (ou les bots de démo) avant de lancer le sprint.' };
+      return { error: 'En attente d’au moins un participant pour lancer le sprint.' };
     }
     this.resetPlayerStats(room);
     room.roundIndex = -1;
@@ -286,7 +209,6 @@ class GameEngine {
   }
 
   resetToLobby(room) {
-    this.clearRoomTimers(room);
     this.resetPlayerStats(room);
     room.phase = 'lobby';
     room.roundIndex = -1;
@@ -307,14 +229,12 @@ class GameEngine {
       p.goodCount = 0;
       p.partialCount = 0;
       p.badCount = 0;
-      p.totalGoodAnswerMs = 0;
       p.answers = {};
     }
     this.recomputeRanks(room, false);
   }
 
   startNextRound(room) {
-    this.clearRoomTimers(room);
     room.roundIndex += 1;
     room.lastActivityAt = Date.now();
 
@@ -329,63 +249,9 @@ class GameEngine {
 
     room.phase = 'question';
     room.questionStartedAt = Date.now();
-    room.questionEndsAt =
-      room.timeLimit > 0 ? room.questionStartedAt + room.timeLimit * 1000 : null;
+    room.questionEndsAt = null;
 
-    if (room.timeLimit > 0) {
-      room.timers.questionTimeout = setTimeout(() => {
-        if (room.phase === 'question') {
-          this.revealRound(room);
-        }
-      }, room.timeLimit * 1000 + 250);
-    }
-
-    this.scheduleBotAnswers(room);
     this.onRoomChanged(room);
-  }
-
-  scheduleBotAnswers(room) {
-    const scenario = room.scenarios[room.roundIndex];
-    if (!scenario) return;
-
-    const maxDelay = room.timeLimit > 0 ? Math.min(room.timeLimit * 1000 * 0.68, 12000) : 7000;
-
-    for (const player of room.players.values()) {
-      if (!player.isBot) continue;
-      const delay = 1800 + Math.floor(Math.random() * maxDelay);
-      const t = setTimeout(() => {
-        if (room.phase !== 'question') return;
-        const choiceIndex = this.pickBotDecision(scenario, player.botStyle);
-        this.submitAnswer(room, player.id, choiceIndex);
-      }, delay);
-      room.timers.botTimeouts.push(t);
-    }
-  }
-
-  pickBotDecision(scenario, style) {
-    const goodIdx = scenario.decisions.findIndex((d) => d.type === 'bonne');
-    const partialIdx = scenario.decisions.findIndex((d) => d.type === 'partielle');
-    const badIdx = scenario.decisions.findIndex((d) => d.type === 'mauvaise');
-    const r = Math.random();
-
-    if (style === 'balanced') {
-      if (r < 0.8) return goodIdx;
-      return partialIdx;
-    }
-    if (style === 'cautious') {
-      if (r < 0.55) return goodIdx;
-      if (r < 0.9) return partialIdx;
-      return badIdx;
-    }
-    if (style === 'overworker') {
-      if (r < 0.6) return badIdx;
-      if (r < 0.88) return partialIdx;
-      return goodIdx;
-    }
-    // mixed
-    if (r < 0.45) return goodIdx;
-    if (r < 0.8) return partialIdx;
-    return badIdx;
   }
 
   submitAnswer(room, playerId, choiceIndex) {
@@ -413,29 +279,12 @@ class GameEngine {
     };
     room.lastActivityAt = now;
 
-    // Check if all active (connected or bot) players have answered
-    const activePlayers = Array.from(room.players.values()).filter(
-      (p) => p.connected || p.isBot
-    );
-    const answeredActive = activePlayers.filter((p) => p.answers[room.roundIndex]);
-
-    if (activePlayers.length > 0 && answeredActive.length >= activePlayers.length) {
-      if (!room.timers.earlyRevealTimeout) {
-        room.timers.earlyRevealTimeout = setTimeout(() => {
-          if (room.phase === 'question') {
-            this.revealRound(room);
-          }
-        }, 900);
-      }
-    }
-
     this.onRoomChanged(room, { answerProgressOnly: true });
     return { ok: true };
   }
 
   revealRound(room) {
     if (room.phase !== 'question') return;
-    this.clearRoomTimers(room);
     room.lastActivityAt = Date.now();
 
     const scenario = room.scenarios[room.roundIndex];
@@ -447,8 +296,6 @@ class GameEngine {
       p.prevRank = p.rank;
     }
 
-    const totalTimeMs = room.timeLimit > 0 ? room.timeLimit * 1000 : 25000;
-
     for (const player of room.players.values()) {
       const rec = player.answers[room.roundIndex];
       const before = {
@@ -459,7 +306,6 @@ class GameEngine {
       };
 
       if (!rec) {
-        // Did not answer in time
         const effects = { sante: -5, stress: 10, livraison: 0 };
         player.sante = clamp(player.sante + effects.sante, 0, 100);
         player.stress = clamp(player.stress + effects.stress, 5, 100);
@@ -488,13 +334,8 @@ class GameEngine {
       if (rec.scored) continue;
 
       const decision = scenario.decisions[rec.choiceIndex];
-      const remainingRatio =
-        room.timeLimit > 0
-          ? Math.max(0, Math.min(1, 1 - rec.elapsedMs / totalTimeMs))
-          : 0.5;
 
       let base = 0;
-      let speed = 0;
       let streakBonus = 0;
       let healthBonus = 0;
 
@@ -502,17 +343,14 @@ class GameEngine {
         player.streak += 1;
         player.bestStreak = Math.max(player.bestStreak, player.streak);
         player.goodCount += 1;
-        player.totalGoodAnswerMs += rec.elapsedMs;
 
         base = 300;
-        speed = Math.round(100 * remainingRatio);
         streakBonus = player.streak > 1 ? 25 * Math.min(player.streak - 1, 4) : 0;
-        healthBonus = before.sante >= 70 ? 25 : 0;
+        healthBonus = before.sante >= 70 ? 50 : 0;
       } else if (decision.type === 'partielle') {
         player.streak = 0;
         player.partialCount += 1;
         base = 100;
-        speed = Math.round(30 * remainingRatio);
       } else {
         // Sacrifier sa santé ne rapporte jamais de points
         player.streak = 0;
@@ -520,7 +358,7 @@ class GameEngine {
         base = 0;
       }
 
-      const points = base + speed + streakBonus + healthBonus;
+      const points = base + streakBonus + healthBonus;
       player.score += points;
 
       player.sante = clamp(player.sante + decision.effects.sante, 0, 100);
@@ -529,7 +367,7 @@ class GameEngine {
 
       rec.type = decision.type;
       rec.points = points;
-      rec.breakdown = { base, speed, streak: streakBonus, health: healthBonus };
+      rec.breakdown = { base, speed: 0, streak: streakBonus, health: healthBonus };
       rec.effects = decision.effects;
       rec.before = before;
       rec.after = {
@@ -648,21 +486,21 @@ class GameEngine {
       });
     }
 
-    // 3. Réflexe Anti-Burn-out (fastest average among players with >= 1 good answer, prefer distinct)
-    const allFast = list.filter((p) => p.goodCount >= 1);
-    const distinctFast = allFast.filter((p) => !usedIds.has(p.id));
-    const fastCandidates = distinctFast.length > 0 ? distinctFast : allFast;
-    if (fastCandidates.length > 0) {
-      const fastest = [...fastCandidates].sort(
-        (a, b) => a.totalGoodAnswerMs / a.goodCount - b.totalGoodAnswerMs / b.goodCount
-      )[0];
-      const avgSec = (fastest.totalGoodAnswerMs / fastest.goodCount / 1000).toFixed(1);
+    // 3. Livraison Durable (highest sprint progress + health, prefer distinct player)
+    const deliveryPool = list.filter((p) => !usedIds.has(p.id));
+    const deliveryCandidates = deliveryPool.length > 0 ? deliveryPool : list;
+    const builder = [...deliveryCandidates].sort((a, b) => {
+      if (b.livraison !== a.livraison) return b.livraison - a.livraison;
+      if (b.sante !== a.sante) return b.sante - a.sante;
+      return b.score - a.score;
+    })[0];
+    if (builder) {
       awards.push({
-        icon: 'bolt',
-        title: 'Réflexe Anti-Burn-out',
-        playerName: fastest.name,
-        avatar: fastest.avatar,
-        detail: `${avgSec} s en moyenne`
+        icon: 'livraison',
+        title: 'Livraison Durable',
+        playerName: builder.name,
+        avatar: builder.avatar,
+        detail: `Sprint ${builder.livraison}% · Santé ${builder.sante}%`
       });
     }
 
@@ -672,7 +510,7 @@ class GameEngine {
   getHostState(room) {
     const sorted = this.recomputeRanks(room);
     const scenario = room.scenarios[room.roundIndex] || null;
-    const activePlayers = sorted.filter((p) => p.connected || p.isBot);
+    const activePlayers = sorted.filter((p) => p.connected);
     const answeredCount = scenario
       ? sorted.filter((p) => p.answers[room.roundIndex] && !p.answers[room.roundIndex].timedOut).length
       : 0;
@@ -702,22 +540,20 @@ class GameEngine {
       code: room.code,
       phase: room.phase,
       mode: room.mode,
-      timeLimit: room.timeLimit,
+      timeLimit: 0,
       roundIndex: room.roundIndex,
       totalRounds: room.scenarios.length,
       questionStartedAt: room.questionStartedAt,
-      questionEndsAt: room.questionEndsAt,
+      questionEndsAt: null,
       serverNow: Date.now(),
       playerCount: sorted.length,
       activePlayerCount: activePlayers.length,
       answeredCount,
-      hasBots: sorted.some((p) => p.isBot),
       averages: this.getRoomAverages(room),
       players: sorted.map((p) => ({
         id: p.id,
         name: p.name,
         avatar: p.avatar,
-        isBot: p.isBot,
         connected: p.connected,
         score: p.score,
         rank: p.rank,

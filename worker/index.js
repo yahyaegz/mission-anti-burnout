@@ -2,7 +2,6 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   AVATARS,
   REACTIONS,
-  DEMO_BOT_PROFILES,
   PROTECTIVE_DECISIONS,
   CLOSING_QUOTE,
   getScenariosForMode,
@@ -101,9 +100,7 @@ export class GameRoomDO extends DurableObject {
     }
 
     const mode = options.mode === 'classic4' ? 'classic4' : 'sprint5';
-    const timeLimit = [0, 15, 25, 35].includes(Number(options.timeLimit))
-      ? Number(options.timeLimit)
-      : 25;
+    const timeLimit = 0;
 
     this.room = {
       code,
@@ -114,9 +111,7 @@ export class GameRoomDO extends DurableObject {
       roundIndex: -1,
       questionStartedAt: null,
       questionEndsAt: null,
-      earlyRevealAt: null,
       players: {}, // playerId -> player object
-      botPlan: {}, // playerId -> { at, choiceIndex }
       createdAt: now,
       lastActivityAt: now
     };
@@ -206,79 +201,8 @@ export class GameRoomDO extends DurableObject {
     }
   }
 
-  async scheduleNextAlarm() {
-    if (!this.room || this.room.phase !== 'question') {
-      await this.ctx.storage.deleteAlarm();
-      return;
-    }
-
-    const candidates = [];
-    if (this.room.questionEndsAt) candidates.push(this.room.questionEndsAt);
-    if (this.room.earlyRevealAt) candidates.push(this.room.earlyRevealAt);
-    for (const plan of Object.values(this.room.botPlan || {})) {
-      if (plan && !plan.done && plan.at) candidates.push(plan.at);
-    }
-
-    if (candidates.length === 0) {
-      await this.ctx.storage.deleteAlarm();
-      return;
-    }
-
-    const nextAt = Math.max(Date.now() + 50, Math.min(...candidates));
-    await this.ctx.storage.setAlarm(nextAt);
-  }
-
   async alarm() {
-    if (!this.room || this.room.phase !== 'question') return;
-    const now = Date.now();
-    let anyBotAnswered = false;
-
-    // Fire due bot votes
-    for (const [botId, plan] of Object.entries(this.room.botPlan || {})) {
-      if (plan && !plan.done && plan.at <= now + 80) {
-        plan.done = true;
-        const bot = this.room.players[botId];
-        if (bot && !bot.answers[this.room.roundIndex]) {
-          bot.answers[this.room.roundIndex] = {
-            choiceIndex: plan.choiceIndex,
-            answeredAt: now,
-            elapsedMs: Math.max(200, now - (this.room.questionStartedAt || now)),
-            scored: false
-          };
-          anyBotAnswered = true;
-        }
-      }
-    }
-
-    if (anyBotAnswered) {
-      this.checkAllAnswered(now);
-    }
-
-    const shouldReveal =
-      (this.room.earlyRevealAt && now >= this.room.earlyRevealAt - 40) ||
-      (this.room.questionEndsAt && now >= this.room.questionEndsAt - 40);
-
-    if (shouldReveal) {
-      await this.revealRound();
-      return;
-    }
-
-    this.saveRoom();
-    if (anyBotAnswered) {
-      this.broadcastRoomState(true);
-    }
-    await this.scheduleNextAlarm();
-  }
-
-  checkAllAnswered(now) {
-    const connectedIds = this.getConnectedPlayerIds();
-    const active = Object.values(this.room.players).filter(
-      (p) => p.isBot || connectedIds.has(p.id)
-    );
-    const answered = active.filter((p) => p.answers[this.room.roundIndex]);
-    if (active.length > 0 && answered.length >= active.length && !this.room.earlyRevealAt) {
-      this.room.earlyRevealAt = now + 850;
-    }
+    await this.ctx.storage.deleteAlarm();
   }
 
   getScenarios() {
@@ -310,29 +234,14 @@ export class GameRoomDO extends DurableObject {
       p.goodCount = 0;
       p.partialCount = 0;
       p.badCount = 0;
-      p.totalGoodAnswerMs = 0;
       p.answers = {};
     }
     this.recomputeRanks();
   }
 
-  pickBotDecision(scenario, style) {
-    const goodIdx = scenario.decisions.findIndex((d) => d.type === 'bonne');
-    const partialIdx = scenario.decisions.findIndex((d) => d.type === 'partielle');
-    const badIdx = scenario.decisions.findIndex((d) => d.type === 'mauvaise');
-    const r = Math.random();
-
-    if (style === 'balanced') return r < 0.8 ? goodIdx : partialIdx;
-    if (style === 'cautious') return r < 0.55 ? goodIdx : r < 0.9 ? partialIdx : badIdx;
-    if (style === 'overworker') return r < 0.6 ? badIdx : r < 0.88 ? partialIdx : goodIdx;
-    return r < 0.45 ? goodIdx : r < 0.8 ? partialIdx : badIdx;
-  }
-
   async startNextRound() {
     const scenarios = this.getScenarios();
     this.room.roundIndex += 1;
-    this.room.earlyRevealAt = null;
-    this.room.botPlan = {};
 
     if (this.room.roundIndex >= scenarios.length) {
       this.room.phase = 'podium';
@@ -340,31 +249,17 @@ export class GameRoomDO extends DurableObject {
       this.room.questionEndsAt = null;
       this.recomputeRanks();
       this.saveRoom();
-      await this.ctx.storage.deleteAlarm();
       this.broadcastRoomState(false);
       return;
     }
 
     const now = Date.now();
-    const scenario = scenarios[this.room.roundIndex];
     this.room.phase = 'question';
     this.room.questionStartedAt = now;
-    this.room.questionEndsAt = this.room.timeLimit > 0 ? now + this.room.timeLimit * 1000 : null;
-
-    const maxDelay = this.room.timeLimit > 0 ? Math.min(this.room.timeLimit * 1000 * 0.65, 11500) : 6500;
-    for (const p of Object.values(this.room.players)) {
-      if (!p.isBot) continue;
-      const delay = 1800 + Math.floor(Math.random() * maxDelay);
-      this.room.botPlan[p.id] = {
-        at: now + delay,
-        choiceIndex: this.pickBotDecision(scenario, p.botStyle),
-        done: false
-      };
-    }
+    this.room.questionEndsAt = null;
 
     this.saveRoom();
     this.broadcastRoomState(false);
-    await this.scheduleNextAlarm();
   }
 
   async revealRound() {
@@ -377,8 +272,6 @@ export class GameRoomDO extends DurableObject {
     for (const p of Object.values(this.room.players)) {
       p.prevRank = p.rank;
     }
-
-    const totalTimeMs = this.room.timeLimit > 0 ? this.room.timeLimit * 1000 : 25000;
 
     for (const player of Object.values(this.room.players)) {
       const rec = player.answers[this.room.roundIndex];
@@ -418,13 +311,8 @@ export class GameRoomDO extends DurableObject {
       if (rec.scored) continue;
 
       const decision = scenario.decisions[rec.choiceIndex];
-      const remainingRatio =
-        this.room.timeLimit > 0
-          ? Math.max(0, Math.min(1, 1 - rec.elapsedMs / totalTimeMs))
-          : 0.5;
 
       let base = 0;
-      let speed = 0;
       let streakBonus = 0;
       let healthBonus = 0;
 
@@ -432,24 +320,21 @@ export class GameRoomDO extends DurableObject {
         player.streak += 1;
         player.bestStreak = Math.max(player.bestStreak, player.streak);
         player.goodCount += 1;
-        player.totalGoodAnswerMs += rec.elapsedMs;
 
         base = 300;
-        speed = Math.round(100 * remainingRatio);
         streakBonus = player.streak > 1 ? 25 * Math.min(player.streak - 1, 4) : 0;
-        healthBonus = before.sante >= 70 ? 25 : 0;
+        healthBonus = before.sante >= 70 ? 50 : 0;
       } else if (decision.type === 'partielle') {
         player.streak = 0;
         player.partialCount += 1;
         base = 100;
-        speed = Math.round(30 * remainingRatio);
       } else {
         player.streak = 0;
         player.badCount += 1;
         base = 0;
       }
 
-      const points = base + speed + streakBonus + healthBonus;
+      const points = base + streakBonus + healthBonus;
       player.score += points;
 
       player.sante = clamp(player.sante + decision.effects.sante, 0, 100);
@@ -458,7 +343,7 @@ export class GameRoomDO extends DurableObject {
 
       rec.type = decision.type;
       rec.points = points;
-      rec.breakdown = { base, speed, streak: streakBonus, health: healthBonus };
+      rec.breakdown = { base, speed: 0, streak: streakBonus, health: healthBonus };
       rec.effects = decision.effects;
       rec.before = before;
       rec.after = {
@@ -473,10 +358,7 @@ export class GameRoomDO extends DurableObject {
     this.recomputeRanks();
     this.room.phase = 'reveal';
     this.room.questionEndsAt = null;
-    this.room.earlyRevealAt = null;
-    this.room.botPlan = {};
     this.saveRoom();
-    await this.ctx.storage.deleteAlarm();
     this.broadcastRoomState(false);
   }
 
@@ -549,20 +431,20 @@ export class GameRoomDO extends DurableObject {
       });
     }
 
-    const allFast = list.filter((p) => p.goodCount >= 1);
-    const distinctFast = allFast.filter((p) => !usedIds.has(p.id));
-    const fastCandidates = distinctFast.length > 0 ? distinctFast : allFast;
-    if (fastCandidates.length > 0) {
-      const fastest = [...fastCandidates].sort(
-        (a, b) => a.totalGoodAnswerMs / a.goodCount - b.totalGoodAnswerMs / b.goodCount
-      )[0];
-      const avgSec = (fastest.totalGoodAnswerMs / fastest.goodCount / 1000).toFixed(1);
+    const deliveryPool = list.filter((p) => !usedIds.has(p.id));
+    const deliveryCandidates = deliveryPool.length > 0 ? deliveryPool : list;
+    const builder = [...deliveryCandidates].sort((a, b) => {
+      if (b.livraison !== a.livraison) return b.livraison - a.livraison;
+      if (b.sante !== a.sante) return b.sante - a.sante;
+      return b.score - a.score;
+    })[0];
+    if (builder) {
       awards.push({
-        icon: 'bolt',
-        title: 'Réflexe Anti-Burn-out',
-        playerName: fastest.name,
-        avatar: fastest.avatar,
-        detail: `${avgSec} s en moyenne`
+        icon: 'livraison',
+        title: 'Livraison Durable',
+        playerName: builder.name,
+        avatar: builder.avatar,
+        detail: `Sprint ${builder.livraison}% · Santé ${builder.sante}%`
       });
     }
 
@@ -574,7 +456,7 @@ export class GameRoomDO extends DurableObject {
     const sorted = this.recomputeRanks();
     const connectedIds = this.getConnectedPlayerIds();
     const scenario = scenarios[this.room.roundIndex] || null;
-    const activePlayers = sorted.filter((p) => p.isBot || connectedIds.has(p.id));
+    const activePlayers = sorted.filter((p) => connectedIds.has(p.id));
     const answeredCount = scenario
       ? sorted.filter((p) => p.answers[this.room.roundIndex] && !p.answers[this.room.roundIndex].timedOut).length
       : 0;
@@ -601,23 +483,21 @@ export class GameRoomDO extends DurableObject {
       code: this.room.code,
       phase: this.room.phase,
       mode: this.room.mode,
-      timeLimit: this.room.timeLimit,
+      timeLimit: 0,
       roundIndex: this.room.roundIndex,
       totalRounds: scenarios.length,
       questionStartedAt: this.room.questionStartedAt,
-      questionEndsAt: this.room.questionEndsAt,
+      questionEndsAt: null,
       serverNow: Date.now(),
       playerCount: sorted.length,
       activePlayerCount: activePlayers.length,
       answeredCount,
-      hasBots: sorted.some((p) => p.isBot),
       averages: this.getRoomAverages(),
       players: sorted.map((p) => ({
         id: p.id,
         name: p.name,
         avatar: p.avatar,
-        isBot: p.isBot,
-        connected: p.isBot || connectedIds.has(p.id),
+        connected: connectedIds.has(p.id),
         score: p.score,
         rank: p.rank,
         prevRank: p.prevRank,
@@ -765,65 +645,10 @@ export class GameRoomDO extends DurableObject {
       if (type === 'host:settings' && this.room.phase === 'lobby') {
         const s = payload.settings || {};
         if (s.mode === 'sprint5' || s.mode === 'classic4') this.room.mode = s.mode;
-        if ([0, 15, 25, 35].includes(Number(s.timeLimit))) this.room.timeLimit = Number(s.timeLimit);
+        this.room.timeLimit = 0;
         this.saveRoom();
         this.broadcastRoomState(false);
         this.reply(ws, reqId, { ok: true });
-        return;
-      }
-
-      if (type === 'host:addBots' && this.room.phase === 'lobby') {
-        const existingNames = new Set(
-          Object.values(this.room.players).map((p) => p.name.toLowerCase())
-        );
-        let added = 0;
-        for (const prof of DEMO_BOT_PROFILES) {
-          if (existingNames.has(prof.name.toLowerCase())) continue;
-          if (Object.keys(this.room.players).length >= MAX_PLAYERS_PER_ROOM) break;
-          const avatar = AVATARS.find((a) => a.id === prof.avatarId) || AVATARS[0];
-          const id = `bot_${secureToken()}`;
-          this.room.players[id] = {
-            id,
-            name: prof.name,
-            avatar,
-            isBot: true,
-            botStyle: prof.style,
-            sante: INITIAL_STATS.sante,
-            stress: INITIAL_STATS.stress,
-            livraison: INITIAL_STATS.livraison,
-            score: 0,
-            prevRank: null,
-            rank: Object.keys(this.room.players).length + 1,
-            streak: 0,
-            bestStreak: 0,
-            goodCount: 0,
-            partialCount: 0,
-            badCount: 0,
-            totalGoodAnswerMs: 0,
-            answers: {},
-            joinedAt: Date.now()
-          };
-          added++;
-        }
-        this.recomputeRanks();
-        this.saveRoom();
-        this.broadcastRoomState(false);
-        this.reply(ws, reqId, { ok: true, added });
-        return;
-      }
-
-      if (type === 'host:clearBots') {
-        let removed = 0;
-        for (const [id, p] of Object.entries(this.room.players)) {
-          if (p.isBot) {
-            delete this.room.players[id];
-            removed++;
-          }
-        }
-        this.recomputeRanks();
-        this.saveRoom();
-        this.broadcastRoomState(false);
-        this.reply(ws, reqId, { ok: true, removed });
         return;
       }
 
@@ -851,7 +676,10 @@ export class GameRoomDO extends DurableObject {
 
       if (type === 'host:start') {
         if (Object.keys(this.room.players).length === 0) {
-          this.reply(ws, reqId, { ok: false, error: 'Ajoute au moins un joueur avant de démarrer.' });
+          this.reply(ws, reqId, {
+            ok: false,
+            error: 'En attente d’au moins un participant pour lancer le sprint.'
+          });
           return;
         }
         this.resetPlayerStats();
@@ -886,8 +714,6 @@ export class GameRoomDO extends DurableObject {
         this.room.roundIndex = -1;
         this.room.questionStartedAt = null;
         this.room.questionEndsAt = null;
-        this.room.earlyRevealAt = null;
-        this.room.botPlan = {};
         this.saveRoom();
         await this.ctx.storage.deleteAlarm();
         this.broadcastRoomState(false);
@@ -940,7 +766,6 @@ export class GameRoomDO extends DurableObject {
         id,
         name: finalName,
         avatar,
-        isBot: false,
         sante: INITIAL_STATS.sante,
         stress: INITIAL_STATS.stress,
         livraison: INITIAL_STATS.livraison,
@@ -952,7 +777,6 @@ export class GameRoomDO extends DurableObject {
         goodCount: 0,
         partialCount: 0,
         badCount: 0,
-        totalGoodAnswerMs: 0,
         answers: {},
         joinedAt: Date.now()
       };
@@ -997,10 +821,8 @@ export class GameRoomDO extends DurableObject {
           elapsedMs: Math.max(200, now - (this.room.questionStartedAt || now)),
           scored: false
         };
-        this.checkAllAnswered(now);
         this.saveRoom();
         this.broadcastRoomState(true);
-        await this.scheduleNextAlarm();
       }
 
       this.reply(ws, reqId, { ok: true, state: this.buildPlayerState(player.id) });
