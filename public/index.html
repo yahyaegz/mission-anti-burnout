@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mission Anti-Burn-out · Sprint Survival</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="landing-wrap">
+    <header class="landing-masthead">
+      <div>
+        <span class="kicker">Édition universitaire · Simulation multijoueur en direct</span>
+        <h1 class="landing-title">
+          Mission <span class="serif-italic">Anti-Burn-out</span>
+        </h1>
+      </div>
+      <p class="landing-spec">
+        Cinq jours d’un sprint informatique sous pression. Chaque joueur pilote depuis son téléphone sa
+        <strong>Santé</strong>, son <strong>Stress</strong> et sa <strong>Livraison</strong>.
+      </p>
+    </header>
+
+    <section class="landing-grid">
+      <article class="sheet landing-card">
+        <div>
+          <div class="landing-card-num">
+            <span>01 / PUBLIC</span>
+            <span class="tag cobalt">Sur téléphone</span>
+          </div>
+          <h2>Rejoindre la salle</h2>
+          <p>
+            Saisis le code à 4 caractères affiché sur l’écran principal, ou scanne directement le QR code projeté.
+          </p>
+        </div>
+        <form class="code-inline-form" id="quick-join-form">
+          <input
+            type="text"
+            id="quick-code"
+            class="input-field input-code"
+            maxlength="4"
+            placeholder="CODE"
+            autocomplete="off"
+            aria-label="Code de la salle"
+            required
+          >
+          <button type="submit" class="btn">Entrer →</button>
+        </form>
+      </article>
+
+      <article class="sheet landing-card">
+        <div>
+          <div class="landing-card-num">
+            <span>02 / ORATEUR</span>
+            <span class="tag vert">Grand écran</span>
+          </div>
+          <h2>Tableau de bord Animateur</h2>
+          <p>
+            Projette le QR code, les tickets d’incidents, la télémétrie collective de la promo, le classement en direct et le podium final.
+          </p>
+        </div>
+        <a href="/host" class="btn ink lg full">
+          Ouvrir l’écran principal →
+        </a>
+      </article>
+    </section>
+
+    <footer class="landing-strip">
+      <span>PRÉSENTATION · PRÉVENIR LE STRESS ET LE BURN-OUT CHEZ LES INGÉNIEURS IT</span>
+      <span>RÈGLE D’OR : SACRIFIER SA SANTÉ NE RAPPORTE JAMAIS DE POINTS</span>
+    </footer>
+  </main>
+
+  <script>
+    document.getElementById('quick-join-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var code = (document.getElementById('quick-code').value || '').trim().toUpperCase();
+      if (code.length >= 2) {
+        window.location.href = '/play?code=' + encodeURIComponent(code);
+      }
+    });
+  </script>
+</body>
+</html>

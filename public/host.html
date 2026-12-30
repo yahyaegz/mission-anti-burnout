@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Animateur · Mission Anti-Burn-out</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="host-shell">
+    <header class="host-topbar">
+      <div class="brand-mark">
+        <span class="brand-stamp">SPRINT LAB</span>
+        <span>Mission <span class="serif-italic accent-vermilion" style="font-size:1.25rem">Anti-Burn-out</span></span>
+      </div>
+
+      <button type="button" class="room-badge-btn" id="top-qr-trigger" title="Agrandir le QR code (Q)">
+        <span id="ico-qr"></span>
+        <span>SALLE</span>
+        <span class="code-val" id="top-code">----</span>
+      </button>
+
+      <span class="tag" id="top-players">0 ingénieur</span>
+      <div class="sprint-days" id="top-days-track"></div>
+
+      <span class="topbar-spacer"></span>
+
+      <button type="button" class="btn paper sm" id="btn-url-config" title="URL publique du QR code">
+        <span id="ico-link"></span> URL QR
+      </button>
+      <button type="button" class="btn paper sm" id="btn-sound" title="Couper / activer le son (M)">
+        <span id="ico-sound"></span> <span id="lbl-sound">Son</span>
+      </button>
+      <button type="button" class="btn paper sm" id="btn-fullscreen" title="Plein écran (F)">
+        <span id="ico-full"></span> Plein écran
+      </button>
+      <button type="button" class="btn paper sm" id="btn-reset-room" title="Revenir au lobby">
+        <span id="ico-reset"></span> Lobby
+      </button>
+    </header>
+
+    <main class="host-main" id="host-main">
+      <div class="sheet" style="padding:2.2rem;text-align:center;max-width:440px;margin:0 auto">
+        <p class="kicker">Initialisation</p>
+        <h2 style="margin-top:0.5rem">Ouverture de la salle…</h2>
+      </div>
+    </main>
+  </div>
+
+  <!-- Die-cut floating stickers layer -->
+  <div class="reactions-layer" id="reactions-layer"></div>
+
+  <!-- Paper confetti canvas -->
+  <canvas class="confetti-canvas" id="confetti-canvas"></canvas>
+
+  <!-- QR Zoom Modal -->
+  <div class="modal-backdrop" id="qr-modal" role="dialog" aria-label="QR code plein écran">
+    <div class="sheet modal-box">
+      <p class="kicker">Scannez pour entrer dans le sprint</p>
+      <div class="modal-qr-huge">
+        <img id="modal-qr-img" alt="QR Code de la salle">
+      </div>
+      <div class="room-code-display" id="modal-code">----</div>
+      <div class="url-strip" id="modal-url"></div>
+      <button type="button" class="btn ink" id="btn-close-qr">Fermer (Échap)</button>
+    </div>
+  </div>
+
+  <!-- Public URL Override Modal -->
+  <div class="modal-backdrop" id="url-modal" role="dialog" aria-label="URL publique du QR code">
+    <div class="sheet modal-box" style="text-align:left;align-items:stretch">
+      <p class="kicker">Adresse encodée dans le QR code</p>
+      <h3>URL accessible depuis les téléphones</h3>
+      <p class="text-muted" style="font-size:0.92rem;line-height:1.45">
+        Colle ton URL publique (Render, Railway, tunnel SSH) pour mettre à jour le QR code instantanément, ou sélectionne l’adresse Wi-Fi locale ci-dessous.
+      </p>
+      <input
+        type="url"
+        id="custom-base-url"
+        class="input-field mono"
+        placeholder="https://mon-jeu.onrender.com"
+      >
+      <div id="lan-suggestions" style="display:flex;gap:0.45rem;flex-wrap:wrap"></div>
+      <div style="display:flex;gap:0.65rem;justify-content:flex-end;margin-top:0.35rem">
+        <button type="button" class="btn paper sm" id="btn-reset-url">Auto</button>
+        <button type="button" class="btn paper sm" id="btn-cancel-url">Annuler</button>
+        <button type="button" class="btn ink sm" id="btn-save-url">Appliquer</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/icons.js"></script>
+  <script src="/sound.js"></script>
+  <script src="/host.js"></script>
+</body>
+</html>
