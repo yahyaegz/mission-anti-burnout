@@ -11,34 +11,24 @@ Chaque participant joue individuellement sur son téléphone (QR code ou code à
 
 ---
 
-## Comment mettre le jeu EN LIGNE pour votre public
+## Lien en ligne (Cloudflare Workers + Durable Objects)
 
-### Option 1 (Recommandée pour le jour J) : Déployer gratuitement en 1 clic sur Render.com
-Vous obtenez une URL HTTPS permanente (ex. `https://mission-anti-burnout.onrender.com`) qui fonctionne sur **tous les téléphones (4G/5G et Wi-Fi universitaire)** sans garder votre PC allumé.
+Le jeu est hébergé gratuitement et de façon permanente sur Cloudflare Workers :
+- **Accueil** : https://mission-anti-burnout.yahyaegz.workers.dev
+- **Écran Animateur (grand écran)** : https://mission-anti-burnout.yahyaegz.workers.dev/host
+- **Écran Joueur (téléphone)** : https://mission-anti-burnout.yahyaegz.workers.dev/play
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/yahyaegz/mission-anti-burnout)
-
-1. Cliquez sur le bouton **Deploy to Render** ci-dessus (ou ouvrez `https://render.com/deploy?repo=https://github.com/yahyaegz/mission-anti-burnout`).
-2. Connectez-vous à Render (gratuit avec GitHub) et cliquez sur **Apply** : Render détecte automatiquement `render.yaml` (`npm install` / `npm start`).
-3. Patientez ~2 minutes puis ouvrez `https://<votre-app>.onrender.com/host`.
-4. Le jour de la présentation, ouvrez `/host` 1 minute à l’avance pour réveiller le serveur gratuit. Le QR code pointera automatiquement vers votre URL publique !
-
-*(Fonctionne aussi en 1 clic sur **Railway.app** ou **Fly.io** grâce au `Dockerfile` inclus.)*
-
----
-
-### Option 2 : Lien public instantané depuis votre PC (sans compte)
-Lancez d’abord le jeu localement (`Lancer-le-jeu.bat` ou `npm start`), puis dans un second terminal ouvrez un tunnel HTTPS gratuit vers le port `3000` (valable 60 minutes, sans compte) :
-
+Pour redéployer après une modification locale :
 ```powershell
-ssh -p 443 -R0:127.0.0.1:3000 a.pinggy.io
+cf auth login
+cf deploy
 ```
 
-Copiez l’URL `https://....free.pinggy.net` affichée, puis sur l’écran Animateur cliquez sur **URL QR** → collez l’URL → **Appliquer**. Le QR code se met à jour instantanément !
-
 ---
 
-### Option 3 : Mode local / Partage de connexion Wi-Fi (sans Internet)
+## Autres modes de lancement
+
+### Option 1 : Mode local / Partage de connexion Wi-Fi (sans Internet)
 1. Double-cliquez sur **`Lancer-le-jeu.bat`** (ou lancez `npm start`).
 2. L’écran principal s’ouvre sur `http://localhost:3000/host`.
 3. Le QR code utilise automatiquement votre IP locale (ex. `http://192.168.x.x:3000/play?code=XXXX`).

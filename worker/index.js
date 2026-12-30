@@ -9,7 +9,6 @@ import {
   getHealthStatus,
   getFinalProfile
 } from './scenarios.js';
-import { renderQrSvg } from './qr.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const INITIAL_STATS = { sante: 75, stress: 30, livraison: 15 };
@@ -1069,13 +1068,10 @@ export default {
       if (!target || target.length > 500 || !/^https?:\/\//i.test(target)) {
         return Response.json({ error: 'URL invalide.' }, { status: 400 });
       }
-      const svg = renderQrSvg(target);
-      return new Response(svg, {
-        headers: {
-          'Content-Type': 'image/svg+xml; charset=utf-8',
-          'Cache-Control': 'public, max-age=300'
-        }
-      });
+      return Response.redirect(
+        `https://api.qrserver.com/v1/create-qr-code/?size=320x320&format=svg&color=151921&bgcolor=fffdf8&data=${encodeURIComponent(target)}`,
+        302
+      );
     }
 
     if (pathname === '/api/rooms' && request.method === 'POST') {
@@ -1106,16 +1102,7 @@ export default {
       return stub.fetch(request);
     }
 
-    // Route clean HTML paths to static assets
     if (env.ASSETS) {
-      if (pathname === '/host' || pathname === '/host/') {
-        const assetUrl = new URL('/host.html', url.origin);
-        return env.ASSETS.fetch(new Request(assetUrl, request));
-      }
-      if (pathname === '/play' || pathname === '/play/') {
-        const assetUrl = new URL('/play.html', url.origin);
-        return env.ASSETS.fetch(new Request(assetUrl, request));
-      }
       return env.ASSETS.fetch(request);
     }
 

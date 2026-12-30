@@ -14,7 +14,7 @@ export default defineConfig({
     },
     assets: {
       htmlHandling: 'drop-trailing-slash',
-      runWorkerFirst: ['/api/*', '/ws', '/health', '/host', '/play']
+      runWorkerFirst: ['/api/*', '/ws', '/health']
     },
     env: {
       ASSETS: bindings.assets()

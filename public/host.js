@@ -62,7 +62,32 @@
   }
 
   function getQrSrc() {
-    return `/api/qr?url=${encodeURIComponent(getJoinUrl())}`;
+    const target = getJoinUrl();
+    if (typeof window.qrcode === 'function') {
+      try {
+        const qr = window.qrcode(0, 'M');
+        qr.addData(target);
+        qr.make();
+        const count = qr.getModuleCount();
+        const margin = 2;
+        const total = count + margin * 2;
+        const paths = [];
+        for (let r = 0; r < count; r++) {
+          for (let c = 0; c < count; c++) {
+            if (qr.isDark(r, c)) paths.push(`M${c + margin},${r + margin}h1v1h-1z`);
+          }
+        }
+        const svg =
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges">` +
+          `<rect width="${total}" height="${total}" fill="#fffdf8"/>` +
+          `<path fill="#151921" d="${paths.join('')}"/>` +
+          `</svg>`;
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      } catch {
+        // fallback below
+      }
+    }
+    return `/api/qr?url=${encodeURIComponent(target)}`;
   }
 
   function isLocalOnlyOrigin() {
